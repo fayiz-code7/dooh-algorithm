@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DOOH Allocation & Scheduling — Simulator</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --line:#2a3340;
+    --txt:#e6edf3; --muted:#8b97a7; --accent:#4ea1ff; --good:#3ddc97;
+    --warn:#ffd93d; --bad:#ff6b6b; --idle:#222b36; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg); color:var(--txt); font-family:"Segoe UI",system-ui,Roboto,Arial,sans-serif; font-size:14px; line-height:1.45}
+  h1,h2,h3{margin:0 0 .4em}
+  h2{font-size:16px}
+  h3{font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.6px; margin:0 0 8px}
+  .mut{color:var(--muted)}
+
+  /* ---- top nav ---- */
+  header{
+    position:sticky; top:0; z-index:30;
+    display:flex; align-items:center; gap:18px; padding:0 22px; height:58px;
+    border-bottom:1px solid var(--line); background:rgba(13,17,23,.92); backdrop-filter:blur(8px);
+  }
+  .logo{font-weight:700; font-size:17px; white-space:nowrap}
+  .logo span{color:var(--accent)}
+  nav{display:flex; gap:6px; margin-left:8px}
+  nav a{
+    color:var(--muted); text-decoration:none; font-weight:600; font-size:13px;
+    padding:8px 16px; border-radius:9px; display:flex; align-items:center; gap:7px;
+  }
+  nav a:hover{color:var(--txt); background:var(--panel2)}
+  nav a.active{color:#04101f; background:var(--accent)}
+  header .spacer{flex:1}
+  header .stat{font-size:12px; color:var(--muted); white-space:nowrap}
+  header .stat b{color:var(--txt)}
+
+  .container{max-width:1240px; margin:0 auto; padding:22px}
+  .page{display:none}
+  .page.active{display:block; animation:fade .25s ease}
+  @keyframes fade{from{opacity:0; transform:translateY(4px)}to{opacity:1; transform:none}}
+
+  .panel{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:20px; margin-bottom:18px}
+
+  /* ---- booking form ---- */
+  .book-grid{display:grid; grid-template-columns:1.4fr 1fr; gap:18px; align-items:start}
+  @media(max-width:900px){.book-grid{grid-template-columns:1fr}}
+
+  .field{margin-bottom:18px}
+  .field>label{display:block; font-size:13px; font-weight:600; margin-bottom:7px}
+  .field .hint{font-size:11px; color:var(--muted); font-weight:400; margin-left:6px}
+  input[type=text],input[type=number],select{
+    width:100%; background:var(--panel2); border:1px solid var(--line); color:var(--txt);
+    padding:12px 14px; border-radius:10px; font-size:15px; outline:none;
+  }
+  input:focus,select:focus{border-color:var(--accent); box-shadow:0 0 0 3px rgba(78,161,255,.12)}
+
+  .chips{display:flex; gap:8px; flex-wrap:wrap; margin-top:9px}
+  .chip{
+    background:var(--panel2); border:1px solid var(--line); color:var(--muted);
+    padding:7px 13px; border-radius:20px; font-size:12px; cursor:pointer; font-weight:600;
+  }
+  .chip:hover{border-color:var(--accent); color:var(--txt)}
+  .chip.active{background:var(--accent); color:#04101f; border-color:var(--accent)}
+
+  .seg{display:inline-flex; border:1px solid var(--line); border-radius:10px; overflow:hidden}
+  .seg button{background:var(--panel2); color:var(--muted); border:none; padding:10px 16px; font-weight:600; font-size:13px; cursor:pointer}
+  .seg button.active{background:var(--accent); color:#04101f}
+
+  .two{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+
+  /* slider */
+  .slider-row{display:flex; align-items:center; gap:14px}
+  input[type=range]{flex:1; accent-color:var(--accent); height:6px}
+  .slider-val{min-width:64px; text-align:center; font-size:18px; font-weight:700; background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:8px 6px}
+  .slider-val small{font-size:11px; color:var(--muted); font-weight:500}
+
+  .btn-primary{cursor:pointer; border:none; border-radius:11px; padding:14px 18px; font-size:15px; font-weight:700; background:var(--accent); color:#04101f; width:100%; margin-top:6px}
+  .btn-primary:hover{filter:brightness(1.08)}
+  .btn-ghost{cursor:pointer; background:var(--panel2); color:var(--txt); border:1px solid var(--line); border-radius:9px; padding:10px 14px; font-weight:600; font-size:13px}
+  .btn-ghost:hover{border-color:var(--accent)}
+  .btn-mini{cursor:pointer; padding:4px 8px; font-size:11px; background:var(--panel2); color:var(--muted); border:1px solid var(--line); border-radius:6px}
+  .btn-mini:hover{color:var(--bad); border-color:var(--bad)}
+  .toolbar{display:flex; gap:10px; flex-wrap:wrap}
+  .adv-toggle{cursor:pointer; background:none; border:none; color:var(--accent); font-weight:600; font-size:13px; padding:4px 0; margin:2px 0 16px; display:flex; align-items:center; gap:6px}
+  .adv-toggle:hover{filter:brightness(1.15)}
+  .adv-toggle #adv-caret{transition:transform .2s; display:inline-block}
+  .adv-toggle.open #adv-caret{transform:rotate(180deg)}
+  #advanced[hidden]{display:none}
+
+  /* live estimate */
+  .est{position:sticky; top:78px}
+  .est .big{font-size:34px; font-weight:800; line-height:1}
+  .est .big small{font-size:14px; color:var(--muted); font-weight:600}
+  .est .line{display:flex; justify-content:space-between; padding:9px 0; border-bottom:1px solid var(--line); font-size:13px}
+  .est .line:last-child{border:none}
+  .gauge{height:10px; background:var(--idle); border-radius:6px; overflow:hidden; margin:6px 0 2px}
+  .gauge>i{display:block; height:100%; border-radius:6px}
+  .est .scr{display:flex; gap:6px; flex-wrap:wrap; margin-top:6px}
+  .est .scrtag{font-size:11px; background:var(--panel2); border:1px solid var(--line); border-radius:20px; padding:3px 9px}
+
+  /* toast */
+  .toast{position:fixed; right:22px; bottom:22px; z-index:60; background:var(--panel); border:1px solid var(--good); border-left:4px solid var(--good);
+    border-radius:12px; padding:14px 16px; max-width:320px; box-shadow:0 12px 40px rgba(0,0,0,.5); display:none}
+  .toast.show{display:block; animation:fade .25s}
+  .toast b{color:var(--good)}
+  .toast button{margin-top:10px}
+
+  /* campaign cards */
+  .camp-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:12px}
+  .camp{background:var(--panel2); border:1px solid var(--line); border-left:4px solid var(--c,#888); border-radius:10px; padding:12px 14px}
+  .camp .top{display:flex; align-items:center; gap:8px}
+  .dot{width:10px;height:10px;border-radius:50%; background:var(--c,#888); flex:none}
+  .camp .name{font-weight:700; flex:1}
+  .camp .meta{font-size:11px; color:var(--muted); margin-top:5px}
+  .status{font-size:10px; font-weight:700; padding:2px 8px; border-radius:20px; text-transform:uppercase; letter-spacing:.4px}
+  .s-approved{background:rgba(61,220,151,.15); color:var(--good)}
+  .s-partial{background:rgba(255,217,61,.15); color:var(--warn)}
+  .s-rejected{background:rgba(255,107,107,.15); color:var(--bad)}
+  .bar{height:8px; background:var(--idle); border-radius:6px; overflow:hidden; margin-top:9px}
+  .bar>i{display:block; height:100%; background:var(--c,var(--accent)); border-radius:6px}
+  .fillrow{display:flex; justify-content:space-between; font-size:11px; margin-top:6px; color:var(--muted)}
+  .delta{font-weight:700}.delta.up{color:var(--good)}.delta.down{color:var(--bad)}
+  .suggest{font-size:11px; color:var(--warn); margin-top:7px}
+
+  /* tables / matrix */
+  table{border-collapse:collapse; width:100%; font-size:12px}
+  th,td{border:1px solid var(--line); padding:7px 9px; text-align:center}
+  th{background:var(--panel2); color:var(--muted); font-weight:600}
+  td.camp-cell{text-align:left; white-space:nowrap}
+  .heat{position:relative}.heat .fill{position:absolute; inset:0; background:var(--c,var(--accent))}.heat .v{position:relative; z-index:1}
+  .scrollx{overflow-x:auto}
+
+  /* schedule chart */
+  .filters{display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end; margin-bottom:16px}
+  .filters label{display:block; font-size:11px; color:var(--muted); margin-bottom:5px; font-weight:600}
+  .filters select{padding:9px 12px; font-size:13px; min-width:150px}
+  .chart{display:flex; gap:7px; align-items:flex-end; min-height:240px; padding:10px 4px 0; overflow-x:auto}
+  .colwrap{display:flex; flex-direction:column; align-items:center; gap:6px; min-width:36px}
+  .col{width:32px; height:200px; background:var(--idle); border-radius:6px 6px 0 0; overflow:hidden; display:flex; flex-direction:column-reverse; border:1px solid var(--line)}
+  .seg-fill{width:100%; transition:height .25s}.seg-fill:hover{filter:brightness(1.25)}
+  .platform{width:100%; background:repeating-linear-gradient(45deg,#2c3a2c,#2c3a2c 4px,#26332a 4px,#26332a 8px)}
+  .colwrap .lbl{font-size:10px; color:var(--muted); white-space:nowrap}
+  .colwrap .util{font-size:10px; font-weight:700}
+  .legend{display:flex; gap:14px; flex-wrap:wrap; margin-top:14px; font-size:12px}
+  .legend .it{display:flex; align-items:center; gap:6px}.legend .sw{width:12px;height:12px;border-radius:3px}
+
+  .loop{display:flex; gap:5px; flex-wrap:wrap; margin-top:10px}
+  .slot{padding:7px 11px; border-radius:7px; font-size:11px; font-weight:700; color:#04101f}
+  .slot.plat{background:#2c3a2c; color:var(--muted); border:1px dashed #3a4a3a}
+
+  .screenrow{display:flex; justify-content:space-between; font-size:12px; padding:8px 0; border-bottom:1px solid var(--line)}
+  .screenrow:last-child{border:none}.screenrow .nm{font-weight:600}
+  .tag{font-size:10px; background:var(--panel2); border:1px solid var(--line); color:var(--muted); padding:1px 7px; border-radius:20px}
+  .empty{color:var(--muted); font-size:13px; padding:26px; text-align:center}
+  .tooltip{position:fixed; background:#000; border:1px solid var(--line); padding:6px 9px; border-radius:6px; font-size:11px; pointer-events:none; z-index:50; display:none; max-width:220px}
+
+  .statbar{display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin-bottom:18px}
+  .statcard{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px}
+  .statcard .v{font-size:24px; font-weight:800}
+  .statcard .k{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px}
+  details summary{cursor:pointer; color:var(--muted); font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">DOOH <span>Allocation</span></div>
+  <nav>
+    <a href="#/book" id="nav-book">📣 Book Campaign</a>
+    <a href="#/schedule" id="nav-schedule">🗓️ Schedule &amp; Results</a>
+  </nav>
+  <div class="spacer"></div>
+  <div class="stat" id="topstat"></div>
+</header>
+
+<!-- ========================= PAGE 1: BOOK ========================= -->
+<div class="page" id="page-book">
+  <div class="container">
+    <div class="book-grid">
+      <!-- form -->
+      <div class="panel">
+        <h2>Create a campaign</h2>
+        <p class="mut" style="margin:2px 0 18px;font-size:13px">Tell us your budget and who you want to reach — the engine converts it into plays, finds inventory, and allocates fairly against everyone else.</p>
+
+        <div class="field">
+          <label>Budget <span class="hint">required · how much you want to spend</span></label>
+          <input type="number" id="f-budget" value="1000" min="1" />
+          <div class="chips" id="budget-chips">
+            <span class="chip" data-v="500">500 SAR</span>
+            <span class="chip active" data-v="1000">1,000 SAR</span>
+            <span class="chip" data-v="2000">2,000 SAR</span>
+            <span class="chip" data-v="5000">5,000 SAR</span>
+            <span class="chip" data-v="10000">10,000 SAR</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Region <span class="hint">required</span></label>
+          <select id="f-region"></select>
+        </div>
+
+        <button class="adv-toggle" id="adv-toggle" type="button">⚙ Advanced options <span id="adv-caret">▾</span></button>
+
+        <div id="advanced" hidden>
+          <div class="field">
+            <label>Campaign name <span class="hint">optional · auto-named if blank</span></label>
+            <input type="text" id="f-name" placeholder="e.g. Coffee Shop Summer Promo" />
+          </div>
+
+          <div class="field">
+            <label>Venue type <span class="hint">optional · defaults to any</span></label>
+            <select id="f-category"></select>
+          </div>
+
+          <div class="field">
+            <label>Creative length <span class="hint">optional · defaults to 15s</span></label>
+            <div class="slider-row">
+              <input type="range" id="f-dur" min="5" max="60" step="1" value="15" />
+              <div class="slider-val"><span id="dur-val">15</span><small>s</small></div>
+            </div>
+            <div class="chips" id="dur-chips">
+              <span class="chip" data-v="6">6s</span>
+              <span class="chip" data-v="10">10s</span>
+              <span class="chip active" data-v="15">15s</span>
+              <span class="chip" data-v="20">20s</span>
+              <span class="chip" data-v="30">30s</span>
+              <span class="chip" data-v="45">45s</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Priority <span class="hint">optional · defaults to normal</span></label>
+            <div class="seg" id="seg-priority">
+              <button data-v="1" class="active" type="button">Normal</button>
+              <button data-v="1.5" type="button">High ×1.5</button>
+              <button data-v="2" type="button">Premium ×2</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Schedule window <span class="hint" id="window-hint">optional · runs day 0 → day 7</span></label>
+            <div class="two">
+              <div>
+                <span class="mut" style="font-size:11px">Start day</span>
+                <input type="number" id="f-start" value="0" min="0" max="13" />
+              </div>
+              <div>
+                <span class="mut" style="font-size:11px">Duration (days)</span>
+                <input type="number" id="f-days" value="7" min="1" max="14" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button class="btn-primary" id="btn-book">Book campaign →</button>
+        <div class="toolbar" style="margin-top:12px">
+          <button class="btn-ghost" id="btn-examples">Load example campaigns</button>
+          <button class="btn-ghost" id="btn-clear">Clear all</button>
+        </div>
+      </div>
+
+      <!-- live estimate -->
+      <div>
+        <div class="panel est">
+          <h3>Live estimate</h3>
+          <div class="big" id="est-plays">—<small> plays</small></div>
+          <div class="mut" style="font-size:12px;margin:4px 0 14px" id="est-sub">Enter a budget to estimate delivery</div>
+
+          <div class="line"><span>Eligible screens</span><b id="est-screens">—</b></div>
+          <div class="line"><span>Avg price</span><b id="est-price">—</b></div>
+          <div class="line"><span>Target play-seconds</span><b id="est-seconds">—</b></div>
+
+          <div style="margin-top:14px">
+            <div class="mut" style="font-size:11px;display:flex;justify-content:space-between"><span>Demand vs available inventory</span><b id="est-ratio">—</b></div>
+            <div class="gauge"><i id="est-gauge" style="width:0%"></i></div>
+            <div id="est-verdict" class="mut" style="font-size:11px"></div>
+          </div>
+
+          <div class="scr" id="est-scrlist"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- active campaigns -->
+    <div class="panel">
+      <h2>Your campaigns <span class="mut" id="camp-count" style="font-size:13px;font-weight:400"></span></h2>
+      <p class="mut" style="margin:2px 0 14px;font-size:12px">Each new booking re-runs the allocation engine across all of these. ▲▼ shows how an older campaign shifted.</p>
+      <div id="campaigns"><div class="empty">No campaigns yet — create one above or load examples.</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ========================= PAGE 2: SCHEDULE ========================= -->
+<div class="page" id="page-schedule">
+  <div class="container">
+    <div class="statbar" id="statbar"></div>
+
+    <div class="panel">
+      <h2>📊 Allocation overview</h2>
+      <p class="mut" style="margin:2px 0 12px;font-size:12px">When demand exceeds a screen-day's inventory, capacity splits by weight (<i>budget × priority</i>), water-filled so nobody is starved.</p>
+      <div class="scrollx" id="matrix"><div class="empty">No campaigns booked yet.</div></div>
+    </div>
+
+    <div class="panel">
+      <h2>🗓️ Schedule visualization</h2>
+      <div class="filters">
+        <div>
+          <label>View</label>
+          <div class="seg" id="seg-gran">
+            <button data-g="hour" class="active">Hourly</button>
+            <button data-g="day">Daily</button>
+          </div>
+        </div>
+        <div>
+          <label>Screen</label>
+          <select id="v-screen"></select>
+        </div>
+        <div id="daypick">
+          <label>Day</label>
+          <select id="v-day"></select>
+        </div>
+      </div>
+      <div class="chart" id="chart"><div class="empty">Book a campaign to see the schedule fill up.</div></div>
+      <div class="legend" id="legend"></div>
+    </div>
+
+    <div class="panel">
+      <h2>🔁 Loop preview</h2>
+      <p class="mut" style="margin:2px 0 0;font-size:12px">One ad loop on the selected screen — weighted queue + Fisher–Yates shuffle (no long streaks). Striped = platform inventory.</p>
+      <div id="loop"><div class="empty">No loop yet.</div></div>
+    </div>
+
+    <div class="panel">
+      <h2>🖥️ Screen inventory</h2>
+      <div id="screens"></div>
+      <details style="margin-top:10px">
+        <summary>Network settings</summary>
+        <div class="two" style="margin-top:10px;max-width:360px">
+          <div><span class="mut" style="font-size:11px">Advertiser share %</span><input type="number" id="cfg-adv" value="70" min="10" max="100"></div>
+          <div><span class="mut" style="font-size:11px">Loop length (sec)</span><input type="number" id="cfg-loop" value="60" min="30" max="120"></div>
+        </div>
+      </details>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="tooltip" id="tip"></div>
+
+<script>
+/* ============================================================
+   DOOH Allocation & Scheduling Simulator (2-page SPA)
+   Internal unit = play-seconds. Creative length is variable.
+   ============================================================ */
+const PALETTE = ['#4ea1ff','#ff6b6b','#3ddc97','#ffd93d','#c98cff','#ff9f43','#36d6e7','#ff7eb6','#a0e426','#9b8cff'];
+
+const SCREENS = [
+  {id:'mall_ry',  name:'City Mall',        region:'Riyadh', category:'Retail',        openStart:10, openEnd:24, basePrice:0.10},
+  {id:'hosp_ry',  name:'Central Hospital', region:'Riyadh', category:'Healthcare',    openStart:0,  openEnd:24, basePrice:0.05},
+  {id:'cafe_ry',  name:'Corner Cafe',      region:'Riyadh', category:'F&B',           openStart:7,  openEnd:23, basePrice:0.03},
+  {id:'park_ry',  name:'Water Park',       region:'Riyadh', category:'Entertainment', openStart:10, openEnd:22, basePrice:0.08},
+  {id:'super_ry', name:'MegaMart',         region:'Riyadh', category:'Grocery',       openStart:8,  openEnd:24, basePrice:0.06},
+  {id:'air_ry',   name:'Riyadh Airport',   region:'Riyadh', category:'Travel',        openStart:0,  openEnd:24, basePrice:0.12},
+  {id:'mall_jd',  name:'Jeddah Mall',      region:'Jeddah', category:'Retail',        openStart:10, openEnd:24, basePrice:0.09},
+  {id:'corn_jd',  name:'Corniche Board',   region:'Jeddah', category:'Outdoor',       openStart:0,  openEnd:24, basePrice:0.07},
+];
+
+const state = {
+  campaigns: [],
+  cfg: { advShare:0.70, loop:60 },
+  view: { gran:'hour', screen:'all', day:0 },
+  alloc: null, horizon: 7, seq: 0,
+};
+
+const $ = id => document.getElementById(id);
+const sum = a => a.reduce((x,y)=>x+y,0);
+const screenById = id => SCREENS.find(s=>s.id===id);
+const advSecPerDay = s => (s.openEnd-s.openStart)*3600*state.cfg.advShare;
+const openHours = s => { const h=[]; for(let i=s.openStart;i<s.openEnd;i++) h.push(i); return h; };
+function hourWeight(h){
+  if(h>=18&&h<22) return 2.0; if(h>=12&&h<14) return 1.3; if(h>=9&&h<12) return 1.2;
+  if(h>=14&&h<18) return 1.1; if(h>=22||h<6) return 0.6; return 1.0;
+}
+const eligibleScreens = c => SCREENS.filter(s =>
+  (c.region==='Any'||s.region===c.region) && (c.category==='Any'||s.category===c.category));
+function avgPrice(c){
+  const el=eligibleScreens(c); if(!el.length) return 0;
+  const tot=sum(el.map(advSecPerDay));
+  return sum(el.map(s=>s.basePrice*advSecPerDay(s)))/tot;
+}
+
+/* ---- weighted water-fill ---- */
+function waterfill(items, capacity){
+  const out={}; items.forEach(i=>out[i.id]=0);
+  let remaining=capacity, active=items.filter(i=>i.demand>0), guard=0;
+  while(remaining>1e-6 && active.length && guard++<50){
+    const W=sum(active.map(i=>i.weight)); if(W<=0) break;
+    const share=remaining/W; let saturated=false; const next=[];
+    for(const i of active){
+      const want=i.demand-out[i.id];
+      if(i.weight*share>=want){ out[i.id]+=want; remaining-=want; saturated=true; }
+      else next.push(i);
+    }
+    if(!saturated){ for(const i of active) out[i.id]+=i.weight/W*remaining; remaining=0; break; }
+    active=next;
+  }
+  return out;
+}
+
+/* ---- recompute ---- */
+function recompute(){
+  const camps=state.campaigns;
+  state.horizon=Math.min(14, Math.max(7, ...camps.map(c=>c.start+c.days), 7));
+  const H=state.horizon;
+  camps.forEach(c=>{
+    c.eligible=eligibleScreens(c);
+    c.avgPrice=avgPrice(c);
+    c.targetSeconds=c.avgPrice>0 ? c.budget/c.avgPrice : 0;
+    c.targetPlays=c.targetSeconds>0 ? c.targetSeconds/c.creative : 0;
+    c.weight=c.budget*c.priority;
+  });
+  const alloc=[];
+  for(let d=0; d<H; d++){
+    alloc[d]={};
+    for(const s of SCREENS){
+      const here=camps.filter(c=> d>=c.start && d<c.start+c.days && c.eligible.includes(s));
+      const items=here.map(c=>{
+        const totCap=sum(c.eligible.map(advSecPerDay));
+        const dailyTarget=c.targetSeconds/c.days;
+        return { id:c.id, demand: dailyTarget*(advSecPerDay(s)/totCap), weight:c.weight };
+      });
+      alloc[d][s.id]=waterfill(items, advSecPerDay(s));
+    }
+  }
+  state.alloc=alloc;
+  camps.forEach(c=>{
+    let got=0;
+    for(let d=0; d<H; d++) for(const s of SCREENS){ const v=alloc[d][s.id][c.id]; if(v) got+=v; }
+    c.prevAllocated=c.allocatedSeconds ?? 0;
+    c.allocatedSeconds=got;
+    c.allocatedPlays=c.creative>0 ? got/c.creative : 0;
+    c.fill=c.targetSeconds>0 ? got/c.targetSeconds : 0;
+    c.deltaPlays=c.allocatedPlays-(c.prevAllocated/c.creative);
+    if(!c.eligible.length||c.targetSeconds<=0) c.statusKey='rejected';
+    else if(c.fill>=0.995) c.statusKey='approved';
+    else if(c.fill>0.01) c.statusKey='partial';
+    else c.statusKey='rejected';
+  });
+  render();
+}
+
+/* ============================ RENDER ============================ */
+function render(){
+  renderCampaigns(); renderMatrix(); renderScreens();
+  renderScheduleControls(); renderChart(); renderLoop(); renderStats();
+}
+const statusLabel=k=>({approved:'Approved',partial:'Partial',rejected:'Rejected'}[k]);
+
+function renderStats(){
+  const c=state.campaigns;
+  $('camp-count').textContent=c.length?`(${c.length})`:'';
+  const plays=Math.round(sum(c.map(x=>x.allocatedPlays)));
+  const avgFill=c.length?Math.round(sum(c.map(x=>x.fill))/c.length*100):0;
+  $('topstat').innerHTML=c.length?`<b>${c.length}</b> campaigns · <b>${plays.toLocaleString()}</b> plays allocated`:'';
+  $('statbar').innerHTML=[
+    ['Campaigns', c.length],
+    ['Plays allocated', plays.toLocaleString()],
+    ['Avg fill rate', avgFill+'%'],
+    ['Screens', SCREENS.length],
+  ].map(([k,v])=>`<div class="statcard"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('');
+}
+
+function renderCampaigns(){
+  const box=$('campaigns');
+  if(!state.campaigns.length){ box.innerHTML='<div class="empty">No campaigns yet — create one above or load examples.</div>'; return; }
+  box.innerHTML='<div class="camp-grid">'+state.campaigns.map(c=>{
+    const fillPct=Math.min(100,c.fill*100);
+    let delta='';
+    if(Math.abs(c.deltaPlays)>=1){ const up=c.deltaPlays>0; delta=`<span class="delta ${up?'up':'down'}">${up?'▲':'▼'} ${Math.abs(Math.round(c.deltaPlays)).toLocaleString()}</span>`; }
+    let suggest='';
+    if(c.statusKey==='partial') suggest=`<div class="suggest">⚠ Under-served (${Math.round(c.fill*100)}%). Try: extend days, expand region/venue, or lower budget.</div>`;
+    if(c.statusKey==='rejected') suggest=`<div class="suggest">⛔ No eligible inventory for this region/venue.</div>`;
+    return `<div class="camp" style="--c:${c.color}">
+      <div class="top"><span class="dot"></span><span class="name">${esc(c.name)}</span>
+        <span class="status s-${c.statusKey}">${statusLabel(c.statusKey)}</span>
+        <button class="btn-mini" onclick="removeCampaign('${c.id}')">✕</button></div>
+      <div class="meta">${c.budget.toLocaleString()} SAR · ${c.priority}× · ${c.region} · ${c.category} · ${c.creative}s · day ${c.start}–${c.start+c.days}</div>
+      <div class="bar"><i style="width:${fillPct}%"></i></div>
+      <div class="fillrow"><span>${Math.round(c.allocatedPlays).toLocaleString()} / ${Math.round(c.targetPlays).toLocaleString()} plays ${delta}</span><span>${Math.round(c.fill*100)}%</span></div>
+      ${suggest}</div>`;
+  }).join('')+'</div>';
+}
+
+function renderMatrix(){
+  const box=$('matrix'), camps=state.campaigns;
+  if(!camps.length){ box.innerHTML='<div class="empty">No campaigns booked yet.</div>'; return; }
+  const used=new Set(), grid={};
+  camps.forEach(c=>grid[c.id]={});
+  for(let d=0; d<state.horizon; d++) for(const s of SCREENS) for(const c of camps){
+    const v=state.alloc[d][s.id][c.id]; if(v){ grid[c.id][s.id]=(grid[c.id][s.id]||0)+v; used.add(s.id); }
+  }
+  const cols=SCREENS.filter(s=>used.has(s.id));
+  if(!cols.length){ box.innerHTML='<div class="empty">No allocation (check region/venue).</div>'; return; }
+  let html='<table><thead><tr><th style="text-align:left">Campaign \\ Screen</th>';
+  cols.forEach(s=>html+=`<th>${esc(s.name)}<div class="mut" style="font-weight:400">${s.region}</div></th>`);
+  html+='<th>Allocated</th><th>Fill</th></tr></thead><tbody>';
+  camps.forEach(c=>{
+    html+=`<tr><td class="camp-cell"><span class="dot" style="background:${c.color};display:inline-block;margin-right:6px"></span>${esc(c.name)}</td>`;
+    cols.forEach(s=>{
+      const sec=grid[c.id][s.id]||0, plays=Math.round(sec/c.creative);
+      const screenTot=sum(camps.map(cc=>grid[cc.id][s.id]||0))||1;
+      html+=`<td class="heat"><span class="fill" style="--c:${c.color};opacity:${(0.08+sec/screenTot*0.5).toFixed(2)}"></span><span class="v">${plays?plays.toLocaleString():'<span class=mut>·</span>'}</span></td>`;
+    });
+    html+=`<td>${Math.round(c.allocatedPlays).toLocaleString()}</td><td><b style="color:${c.fill>=.995?'var(--good)':c.fill>0.01?'var(--warn)':'var(--bad)'}">${Math.round(c.fill*100)}%</b></td></tr>`;
+  });
+  html+='<tr><td class="camp-cell mut">Screen utilization</td>';
+  cols.forEach(s=>{
+    let u=0; for(const c of camps) u+=grid[c.id][s.id]||0;
+    const cap=advSecPerDay(s)*state.horizon, r=cap>0?u/cap:0;
+    html+=`<td class="mut"><b style="color:${r>0.9?'var(--bad)':r>0.6?'var(--warn)':'var(--good)'}">${Math.round(r*100)}%</b></td>`;
+  });
+  html+='<td colspan="2" class="mut">of advertiser inventory</td></tr></tbody></table>';
+  box.innerHTML=html;
+}
+
+function renderScreens(){
+  $('screens').innerHTML=SCREENS.map(s=>`<div class="screenrow">
+    <div><span class="nm">${esc(s.name)}</span> <span class="tag">${s.region}</span> <span class="tag">${s.category}</span></div>
+    <div class="mut" style="text-align:right">${s.openStart}:00–${s.openEnd}:00 · ${s.basePrice.toFixed(2)} /s<br>~${Math.round(advSecPerDay(s)/15).toLocaleString()} plays/day @15s</div></div>`).join('');
+}
+
+function renderScheduleControls(){
+  const sel=$('v-screen'), cur=state.view.screen;
+  sel.innerHTML='<option value="all">All screens (aggregate)</option>'+SCREENS.map(s=>`<option value="${s.id}">${esc(s.name)} — ${s.region}</option>`).join('');
+  sel.value=cur;
+  const dsel=$('v-day');
+  dsel.innerHTML=Array.from({length:state.horizon},(_,d)=>`<option value="${d}">Day ${d}</option>`).join('');
+  if(state.view.day>=state.horizon) state.view.day=0;
+  dsel.value=state.view.day;
+  $('daypick').style.display=state.view.gran==='hour'?'':'none';
+}
+
+function renderChart(){
+  const chart=$('chart');
+  if(!state.campaigns.length||!state.alloc){ chart.innerHTML='<div class="empty">Book a campaign to see the schedule fill up.</div>'; $('legend').innerHTML=''; return; }
+  const v=state.view, bars=v.gran==='hour'?buildHourly(v):buildDaily(v);
+  if(!bars.length){ chart.innerHTML='<div class="empty">Nothing scheduled for this selection.</div>'; $('legend').innerHTML=''; return; }
+  const maxCap=Math.max(...bars.map(b=>b.capacity),1);
+  chart.innerHTML=bars.map(b=>{
+    const scale=200/maxCap;
+    const segs=b.segments.filter(s=>s.seconds>0.5).map(s=>{
+      const c=state.campaigns.find(x=>x.id===s.cid);
+      return `<div class="seg-fill" style="height:${s.seconds*scale}px;background:${c.color}" data-tip="${esc(c.name)} — ${Math.round(s.seconds/c.creative).toLocaleString()} plays (${Math.round(s.seconds)}s)"></div>`;
+    }).join('');
+    const platH=Math.max(0,b.platform||0)*scale;
+    const plat=platH>0.5?`<div class="platform" style="height:${platH}px" data-tip="Platform / idle — ${Math.round(b.platform)}s"></div>`:'';
+    const used=sum(b.segments.map(s=>s.seconds)), util=b.capacity>0?Math.round(used/b.capacity*100):0;
+    return `<div class="colwrap"><div class="util" style="color:${util>90?'var(--bad)':util>60?'var(--warn)':'var(--good)'}">${util}%</div><div class="col">${segs}${plat}</div><div class="lbl">${b.label}</div></div>`;
+  }).join('');
+  attachTips();
+  const present=new Set(); bars.forEach(b=>b.segments.forEach(s=>{ if(s.seconds>0.5) present.add(s.cid); }));
+  $('legend').innerHTML=state.campaigns.filter(c=>present.has(c.id)).map(c=>`<div class="it"><span class="sw" style="background:${c.color}"></span>${esc(c.name)}</div>`).join('')+`<div class="it"><span class="sw platform"></span>Platform / idle</div>`;
+}
+
+function buildHourly(v){
+  const d=v.day, bars=[], screens=v.screen==='all'?SCREENS:[screenById(v.screen)];
+  let lo=24, hi=0; screens.forEach(s=>{ lo=Math.min(lo,s.openStart); hi=Math.max(hi,s.openEnd); });
+  for(let h=lo; h<hi; h++){
+    const open=screens.filter(s=> h>=s.openStart && h<s.openEnd); if(!open.length) continue;
+    const hourCap=sum(open.map(()=>3600*state.cfg.advShare)), segMap={};
+    open.forEach(s=>{
+      const hrs=openHours(s), wsum=sum(hrs.map(hourWeight)), share=wsum>0?hourWeight(h)/wsum:0;
+      for(const c of state.campaigns){ const daySec=state.alloc[d][s.id][c.id]; if(daySec) segMap[c.id]=(segMap[c.id]||0)+daySec*share; }
+    });
+    const segments=Object.entries(segMap).map(([cid,seconds])=>({cid,seconds}));
+    bars.push({ label:`${h}:00`, capacity:hourCap, segments, platform:Math.max(0,hourCap-sum(segments.map(s=>s.seconds))) });
+  }
+  return bars;
+}
+function buildDaily(v){
+  const screens=v.screen==='all'?SCREENS:[screenById(v.screen)], bars=[];
+  for(let d=0; d<state.horizon; d++){
+    const cap=sum(screens.map(advSecPerDay)), segMap={};
+    screens.forEach(s=>{ for(const c of state.campaigns){ const sec=state.alloc[d][s.id][c.id]; if(sec) segMap[c.id]=(segMap[c.id]||0)+sec; } });
+    const segments=Object.entries(segMap).map(([cid,seconds])=>({cid,seconds}));
+    bars.push({ label:`D${d}`, capacity:cap, segments, platform:Math.max(0,cap-sum(segments.map(s=>s.seconds))) });
+  }
+  return bars;
+}
+
+function renderLoop(){
+  const box=$('loop');
+  if(!state.campaigns.length||!state.alloc){ box.innerHTML='<div class="empty">No loop yet.</div>'; return; }
+  const v=state.view, screen=v.screen==='all'?SCREENS[0]:screenById(v.screen), d=v.gran==='hour'?v.day:0;
+  const weights=state.campaigns.map(c=>({c,w:state.alloc[d][screen.id][c.id]||0})).filter(x=>x.w>0);
+  if(!weights.length){ box.innerHTML='<div class="empty">No ads allocated on '+esc(screen.name)+' for this day.</div>'; return; }
+  const loopSec=state.cfg.loop, advSec=Math.round(loopSec*state.cfg.advShare), totalW=sum(weights.map(x=>x.w));
+  let queue=[];
+  weights.forEach(x=>{ const slots=Math.max(1,Math.round((x.w/totalW)*(advSec/x.c.creative))); for(let i=0;i<slots;i++) queue.push(x.c); });
+  queue=fisherYates(queue);
+  let acc=0; const seq=[];
+  for(const c of queue){ if(acc+c.creative>advSec) break; seq.push(c); acc+=c.creative; }
+  const platSec=loopSec-acc;
+  box.innerHTML=`<div class="mut" style="font-size:11px;margin-top:8px">Screen: <b>${esc(screen.name)}</b> · loop ${loopSec}s (${advSec}s advertiser / ${loopSec-advSec}s platform)</div>
+    <div class="loop">`+seq.map(c=>`<span class="slot" style="background:${c.color}">${esc(c.name)} ${c.creative}s</span>`).join('')+(platSec>0?`<span class="slot plat">Platform ${platSec}s</span>`:'')+`</div>`;
+}
+function fisherYates(a){
+  a=a.slice(); let seed=(state.seq*2654435761+a.length*40503)>>>0;
+  for(let i=a.length-1;i>0;i--){ seed=(seed*1103515245+12345)&0x7fffffff; const j=seed%(i+1); [a[i],a[j]]=[a[j],a[i]]; }
+  return a;
+}
+
+/* ---- live estimate ---- */
+function updateEstimate(){
+  const c=readForm();
+  if(!c||c.budget<=0){ $('est-plays').innerHTML='—<small> plays</small>'; $('est-sub').textContent='Enter a budget to estimate delivery'; ['est-screens','est-price','est-seconds','est-ratio'].forEach(i=>$(i).textContent='—'); $('est-gauge').style.width='0%'; $('est-verdict').textContent=''; $('est-scrlist').innerHTML=''; return; }
+  const el=eligibleScreens(c);
+  if(!el.length){ $('est-plays').innerHTML='0<small> plays</small>'; $('est-sub').textContent='No eligible screens'; $('est-screens').textContent='0'; $('est-price').textContent='—'; $('est-seconds').textContent='—'; $('est-ratio').textContent='—'; $('est-gauge').style.width='0%'; $('est-verdict').innerHTML='<span style="color:var(--bad)">⛔ No screens match this region/venue.</span>'; $('est-scrlist').innerHTML=''; return; }
+  const ap=avgPrice(c), targetSec=c.budget/ap, targetPlays=targetSec/c.creative;
+  const avail=sum(el.map(advSecPerDay))*c.days, ratio=targetSec/avail;
+  $('est-plays').innerHTML=`${Math.round(targetPlays).toLocaleString()}<small> plays</small>`;
+  $('est-sub').textContent=`for ${c.budget.toLocaleString()} SAR over ${c.days} day(s)`;
+  $('est-screens').textContent=el.length;
+  $('est-price').textContent=ap.toFixed(3)+' /s';
+  $('est-seconds').textContent=Math.round(targetSec).toLocaleString()+' s';
+  $('est-ratio').textContent=Math.round(ratio*100)+'%';
+  const col=ratio>0.9?'var(--bad)':ratio>0.5?'var(--warn)':'var(--good)';
+  $('est-gauge').style.width=Math.min(100,ratio*100)+'%'; $('est-gauge').style.background=col;
+  $('est-verdict').innerHTML=ratio>1?'<span style="color:var(--bad)">Demand exceeds supply — will be allocated partially.</span>':ratio>0.8?'<span style="color:var(--warn)">Tight inventory — competing campaigns may reduce fill.</span>':'<span style="color:var(--good)">Comfortable — likely full delivery.</span>';
+  $('est-scrlist').innerHTML=el.map(s=>`<span class="scrtag">${esc(s.name)}</span>`).join('');
+}
+
+/* ---- form / actions ---- */
+function readForm(){
+  return {
+    name:$('f-name').value.trim()||'Campaign',
+    budget:parseFloat($('f-budget').value)||0,
+    priority:parseFloat($('seg-priority').querySelector('.active').dataset.v),
+    region:$('f-region').value, category:$('f-category').value,
+    creative:parseInt($('f-dur').value),
+    start:Math.max(0,parseInt($('f-start').value)||0),
+    days:Math.max(1,parseInt($('f-days').value)||1),
+  };
+}
+function bookCampaign(){
+  const f=readForm();
+  if(f.budget<=0){ $('f-budget').focus(); return; }
+  if(!$('f-name').value.trim()) f.name='Campaign '+(state.seq+1);
+  const c={...f, id:'c'+state.seq, color:PALETTE[state.seq%PALETTE.length]};
+  state.seq++; state.campaigns.push(c);
+  $('f-name').value='';
+  recompute();
+  showToast(c);
+}
+window.removeCampaign=id=>{ state.campaigns=state.campaigns.filter(c=>c.id!==id); recompute(); };
+function loadExamples(){
+  [
+    {name:'Coffee Shop',  budget:1000, priority:1,   region:'Riyadh', category:'Any', creative:15, start:0, days:7},
+    {name:'Pizza Place',  budget:500,  priority:1,   region:'Riyadh', category:'Any', creative:30, start:0, days:7},
+    {name:'Luxury Car',   budget:3000, priority:2,   region:'Riyadh', category:'Retail', creative:12, start:0, days:7},
+    {name:'Health Clinic',budget:800,  priority:1.5, region:'Riyadh', category:'Healthcare', creative:20, start:0, days:7},
+  ].forEach(f=>{ state.campaigns.push({...f, id:'c'+state.seq, color:PALETTE[state.seq%PALETTE.length]}); state.seq++; });
+  recompute();
+}
+function showToast(c){
+  const t=$('toast');
+  t.innerHTML=`<b>✓ ${esc(c.name)} booked</b><div class="mut" style="font-size:12px;margin-top:4px">${Math.round(c.allocatedPlays).toLocaleString()} / ${Math.round(c.targetPlays).toLocaleString()} plays allocated · ${statusLabel(c.statusKey)}</div><button class="btn-ghost" onclick="location.hash='#/schedule'">View schedule →</button>`;
+  t.classList.add('show');
+  clearTimeout(showToast._t); showToast._t=setTimeout(()=>t.classList.remove('show'),5000);
+}
+
+/* ---- tooltip ---- */
+function attachTips(){
+  const tip=$('tip');
+  document.querySelectorAll('[data-tip]').forEach(el=>{
+    el.onmousemove=e=>{ tip.style.display='block'; tip.textContent=el.dataset.tip; tip.style.left=(e.clientX+12)+'px'; tip.style.top=(e.clientY+12)+'px'; };
+    el.onmouseleave=()=>tip.style.display='none';
+  });
+}
+const esc=s=>String(s).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+
+/* ---- routing ---- */
+function route(){
+  const h=(location.hash.replace('#/','')||'book');
+  const page=h==='schedule'?'schedule':'book';
+  $('page-book').classList.toggle('active',page==='book');
+  $('page-schedule').classList.toggle('active',page==='schedule');
+  $('nav-book').classList.toggle('active',page==='book');
+  $('nav-schedule').classList.toggle('active',page==='schedule');
+  if(page==='schedule'){ renderScheduleControls(); renderChart(); renderLoop(); }
+  window.scrollTo(0,0);
+}
+
+/* ---- init ---- */
+function init(){
+  const regions=['Any',...new Set(SCREENS.map(s=>s.region))];
+  const cats=['Any',...new Set(SCREENS.map(s=>s.category))];
+  $('f-region').innerHTML=regions.map(r=>`<option ${r==='Riyadh'?'selected':''}>${r}</option>`).join('');
+  $('f-category').innerHTML=cats.map(c=>`<option>${c}</option>`).join('');
+
+  // budget chips
+  $('budget-chips').addEventListener('click',e=>{ const ch=e.target.closest('.chip'); if(!ch) return;
+    $('f-budget').value=ch.dataset.v; setActiveChip('budget-chips',ch); updateEstimate(); });
+  $('f-budget').addEventListener('input',()=>{ syncChip('budget-chips',$('f-budget').value); updateEstimate(); });
+
+  // duration slider + chips
+  const durRange=$('f-dur');
+  durRange.addEventListener('input',()=>{ $('dur-val').textContent=durRange.value; syncChip('dur-chips',durRange.value); updateEstimate(); });
+  $('dur-chips').addEventListener('click',e=>{ const ch=e.target.closest('.chip'); if(!ch) return;
+    durRange.value=ch.dataset.v; $('dur-val').textContent=ch.dataset.v; setActiveChip('dur-chips',ch); updateEstimate(); });
+
+  // priority segmented
+  $('seg-priority').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return;
+    $('seg-priority').querySelectorAll('button').forEach(x=>x.classList.remove('active')); b.classList.add('active'); updateEstimate(); });
+
+  ['f-region','f-category','f-days','f-start'].forEach(id=>$(id).addEventListener('input',()=>{ updateWindowHint(); updateEstimate(); }));
+
+  // advanced options toggle
+  $('adv-toggle').addEventListener('click',()=>{
+    const adv=$('advanced'), open=adv.hidden;
+    adv.hidden=!open; $('adv-toggle').classList.toggle('open',open);
+  });
+
+  $('btn-book').onclick=bookCampaign;
+  $('btn-examples').onclick=loadExamples;
+  $('btn-clear').onclick=()=>{ state.campaigns=[]; recompute(); };
+
+  // schedule controls
+  $('seg-gran').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return;
+    $('seg-gran').querySelectorAll('button').forEach(x=>x.classList.remove('active')); b.classList.add('active');
+    state.view.gran=b.dataset.g; renderScheduleControls(); renderChart(); renderLoop(); });
+  $('v-screen').onchange=e=>{ state.view.screen=e.target.value; renderChart(); renderLoop(); };
+  $('v-day').onchange=e=>{ state.view.day=parseInt(e.target.value); renderChart(); renderLoop(); };
+  $('cfg-adv').addEventListener('input',e=>{ state.cfg.advShare=Math.min(1,Math.max(0.1,(parseFloat(e.target.value)||70)/100)); recompute(); });
+  $('cfg-loop').addEventListener('input',e=>{ state.cfg.loop=Math.max(30,parseInt(e.target.value)||60); renderLoop(); });
+
+  window.addEventListener('hashchange',route);
+  updateWindowHint(); updateEstimate(); recompute(); route();
+}
+function updateWindowHint(){ const s=parseInt($('f-start').value)||0, d=parseInt($('f-days').value)||1; $('window-hint').textContent=`runs day ${s} → day ${s+d}`; }
+function setActiveChip(group,chip){ $(group).querySelectorAll('.chip').forEach(c=>c.classList.remove('active')); chip.classList.add('active'); }
+function syncChip(group,val){ $(group).querySelectorAll('.chip').forEach(c=>c.classList.toggle('active', c.dataset.v===String(val))); }
+
+init();
+</script>
+</body>
+</html>
